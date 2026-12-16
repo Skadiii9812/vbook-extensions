@@ -17,6 +17,7 @@ function execute(url) {
 
     Console.log("[FEATURED] Launching: " + url);
 
+    globalFetchWait();
     var browser = Engine.newBrowser();
     var doc = null;
     try {
