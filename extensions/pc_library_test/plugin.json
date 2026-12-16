@@ -1,0 +1,19 @@
+{
+  "metadata": {
+    "name": "PC Library Test",
+    "author": "Skadi",
+    "version": 1,
+    "source": "http://192.168.50.26:8090",
+    "regexp": "https?:\\/\\/192\\.168\\.50\\.26:8090\\/book\\/\\d+\\/?$",
+    "description": "Reads books served from the PC (test)",
+    "locale": "zh-CN",
+    "type": "novel"
+  },
+  "script": {
+    "home": "home.js",
+    "detail": "detail.js",
+    "page": "page.js",
+    "toc": "toc.js",
+    "chap": "chap.js"
+  }
+}

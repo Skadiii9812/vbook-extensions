@@ -25,6 +25,17 @@
             "description": "Novel543",
             "type": "novel",
             "locale": "zh-CN"
+        },
+        {
+            "name": "PC Library Test",
+            "author": "Skadi",
+            "path": "https://raw.githubusercontent.com/Skadiii9812/vbook-extensions/new-app-test/extensions/pc_library_test/plugin.zip",
+            "version": 1,
+            "source": "http://192.168.50.26:8090",
+            "icon": "https://raw.githubusercontent.com/Skadiii9812/vbook-extensions/new-app-test/extensions/pc_library_test/icon.png",
+            "description": "Reads books served from the PC (test)",
+            "type": "novel",
+            "locale": "zh-CN"
         }
     ]
 }
