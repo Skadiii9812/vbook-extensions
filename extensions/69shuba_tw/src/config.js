@@ -8,6 +8,7 @@ try {
 // ============ Asset Blocking Lists ============
 var _BLOCK_ADS = [
     "cn.macacusdame.com",
+    "cenotessnawle.com",
     "googletagmanager",
     "google-analytics",
     "cloudflareinsights"
@@ -25,7 +26,7 @@ var _CF_COOKIE_KEY = "69sh_cf";
 var _CF_COOKIE_TS_KEY = "69sh_cf_ts";
 var _GLOBAL_FETCH_MIN_MS = 400;
 var _LAST_ANY_FETCH_KEY = "69sh_last_any_fetch";
-var _CF_ERR = "Cloudflare session missing — open 69shuba.tw in app browser once";
+var _CF_ERR = "69shuba verification needed — open the 69shuba.tw homepage in the app browser, then retry";
 
 function isCfChallengeText(t) {
     t = (t || "") + "";
@@ -185,13 +186,14 @@ function fetchChapReadFast(url) {
     return fetchFast(url, { "Referer": referer });
 }
 
-// Fetch-only chapter path — no WebView.
+// fetch() first; the site can block it with a captcha. Fall back to a request made
+// from a light site page: opening chapter pages in the WebView froze the app.
 function fetchChapCF(url) {
     url = (url || "").replace("http://", "https://");
-    if (url.indexOf("/read/") >= 0) {
-        return fetchChapReadFast(url);
-    }
-    return fetchFast(url);
+    var doc = url.indexOf("/read/") >= 0 ? fetchChapReadFast(url) : fetchFast(url);
+    if (doc) return doc;
+    doc = requestViaPage(url.replace(/^https:\/\/[^\/]+/, ""));
+    return doc && doc.select("#nr1").size() > 0 ? doc : null;
 }
 
 function waitForCfBrowser(browser, maxMs) {
@@ -214,7 +216,7 @@ function waitForCfBrowser(browser, maxMs) {
     return doc;
 }
 
-// Browser fallback for detail/page/toc only (not chap). Needed when fetch gets 403
+// Browser fallback for detail/page/toc. Needed when fetch gets 403
 // because Engine/WebView cookies often do not sync into localCookie for fetch().
 function fetchBrowserCF(url, timeout) {
     var t = timeout !== undefined ? timeout : 12000;
@@ -259,6 +261,106 @@ function fetchCF(url) {
     return fetchCFOnce(url);
 }
 
+// ============ Run JS inside a site page ============
+// Loads pageUrl, runs script(arg) in it and returns what the script returns.
+// The script runs in the WebView, not in Rhino.
+function runInPage(pageUrl, script, arg) {
+    globalFetchWait();
+    var js = "(function(){var r;try{r=(" + script.toString() + ")(" + JSON.stringify(arg) + ");}"
+        + "catch(e){r={error:String(e)};}"
+        + "var t=document.createElement('textarea');t.id='_vb';t.textContent=JSON.stringify(r);"
+        + "document.body.appendChild(t);})();";
+    var browser = Engine.newBrowser();
+    try {
+        browser.setUserAgent(UserAgent.android());
+        browser.block(_BLOCK_ADS.concat(_BLOCK_HEAVY));
+        browser.launch(pageUrl, 8000);
+        browser.callJs(js, 1000);
+        for (var i = 0; i < 12; i++) {
+            var out = browser.html().select("#_vb");
+            if (out.size() > 0) {
+                markGlobalFetch();
+                return JSON.parse(out.text() + "");
+            }
+            sleep(250);
+        }
+    } catch (e) {
+        Console.log("[69sh] runInPage failed: " + e);
+    } finally {
+        try { browser.close(); } catch (e2) {}
+    }
+    return null;
+}
+
+// Same-origin request made by the WebView. Returns a Jsoup doc, or null.
+// Used where fetch() is blocked and opening the URL directly does not work.
+function requestViaPage(path, body) {
+    var res = runInPage(BASE_URL + "/DMCA.html", function(req) {
+        var x = new XMLHttpRequest();
+        x.open(req.body ? "POST" : "GET", req.path, false);
+        if (req.body) x.setRequestHeader("Content-Type", "application/x-www-form-urlencoded");
+        x.send(req.body);
+        return { status: x.status, html: x.responseText };
+    }, { path: path, body: body || null });
+    if (!res || res.status !== 200) {
+        Console.log("[69sh] request failed path=" + path + " res=" + (res ? res.status || res.error : "none"));
+        return null;
+    }
+    return Html.parse(res.html);
+}
+
+// Index pages carry no chapter hrefs: an inline script decodes them on a real tap.
+// Run that script against a copy of the page and record the URL each item opens.
+// Returns [{name, url}] with site-relative urls, or null.
+function readIndexChapters(indexUrl) {
+    var res = runInPage(indexUrl, function() {
+        var x = new XMLHttpRequest();
+        x.open("GET", location.href, false);
+        x.send();
+        var page = new DOMParser().parseFromString(x.responseText, "text/html");
+        var scripts = page.querySelectorAll("script:not([src])");
+        var code = "";
+        for (var i = 0; i < scripts.length; i++) {
+            if (scripts[i].textContent.indexOf("isTrusted") >= 0) code = scripts[i].textContent;
+        }
+        var box = page.querySelector(".lb_mulu");
+        if (!code || !box) return { error: "chapter script not found" };
+        document.body.innerHTML = box.outerHTML;
+
+        var clicks = [];
+        var opened = "";
+        var add = EventTarget.prototype.addEventListener;
+        EventTarget.prototype.addEventListener = function(type, fn) {
+            if (type === "click") clicks.push({ el: this, fn: fn });
+            return add.apply(this, arguments);
+        };
+        window.open = function(u) { opened = u; };
+        (new Function(code))();
+        EventTarget.prototype.addEventListener = add;
+
+        var items = document.querySelectorAll(".ch-item");
+        var list = [];
+        for (var k = 0; k < items.length; k++) {
+            var el = items[k];
+            opened = "";
+            for (var c = 0; c < clicks.length; c++) {
+                // ctrlKey makes the site script use window.open instead of navigating
+                if (clicks[c].el.contains(el)) {
+                    clicks[c].fn({ isTrusted: true, ctrlKey: true, target: el, preventDefault: function() {} });
+                }
+            }
+            if (!opened) return { error: "no url for item " + k };
+            list.push({ name: el.textContent.trim(), url: opened });
+        }
+        return { list: list };
+    }, null);
+    if (!res || !res.list || res.list.length === 0) {
+        Console.log("[69sh] index read failed: " + (res ? res.error || "empty" : "no result"));
+        return null;
+    }
+    return res.list;
+}
+
 // ============ Indexlist URL + parsing helpers ============
 function resolveIndexUrl(url) {
     url = (url || "").replace("http://", "https://");
@@ -292,76 +394,13 @@ function parseIndexPages(doc, indexUrl) {
             pageList.push(value);
         }
     }
+    var idMatch = indexUrl.match(/\/indexlist\/(\d+)/);
+    if (pageList.length === 0 && idMatch) {
+        var count = doc.select("#indexselect-top option").size();
+        var root = BASE_URL + "/indexlist/" + idMatch[1] + "/";
+        pageList.push(root);
+        for (var p = 2; p <= count; p++) pageList.push(root + p + "/");
+    }
     if (pageList.length === 0) pageList.push(indexUrl);
     return pageList;
-}
-
-function parseChapterList(doc, host) {
-    var list = [];
-    var listItems = doc.select("#catalog ul li");
-    if (listItems.size() === 0) listItems = doc.select("li");
-
-    var bookTitle = "";
-    var titleElement = doc.select("ul.last9 li.title a.back").first();
-    if (!titleElement) {
-        var pageTitle = doc.select("title").text() + "";
-        var titleMatch = pageTitle.match(/《(.*?)》/);
-        if (titleMatch && titleMatch[1]) bookTitle = titleMatch[1];
-    } else {
-        var titleText = titleElement.text() + "";
-        var backMatch = titleText.match(/《(.*?)》/);
-        if (backMatch && backMatch[1]) bookTitle = backMatch[1];
-    }
-
-    var pushChap = function(name, link) {
-        if (!link || link.length === 0) return;
-        if (link.indexOf("javascript:") === 0) return;
-        if (link.indexOf("/") === 0) link = host + link;
-        if (name) {
-            if (bookTitle && name.indexOf(bookTitle) !== -1) {
-                name = name.replace(bookTitle, "").trim();
-            }
-            name = name.trim();
-        } else {
-            name = "Chapter " + (list.length + 1);
-        }
-        list.push({ name: name, url: link, host: host });
-    };
-
-    for (var i = 0; i < listItems.size(); i++) {
-        var li = listItems.get(i);
-        var className = li.attr("class") + "";
-        if (className && className.indexOf("title") !== -1) continue;
-
-        var name = "";
-        var link = "";
-        var protectedItem = li.select(".protected-chapter-link").first();
-        if (!protectedItem) protectedItem = li.select("[data-cid-url]").first();
-
-        if (protectedItem) {
-            link = protectedItem.attr("data-cid-url") + "";
-            name = protectedItem.text() + "";
-            if (!name) name = protectedItem.attr("data-title") + "";
-        }
-
-        if (!link || link.length === 0) {
-            var a = li.select("a").first();
-            if (a) {
-                link = a.attr("href") + "";
-                name = a.text() + "";
-            }
-        }
-
-        pushChap(name, link);
-    }
-
-    // Last index pages omit #catalog; chapters are bare a[href*=/read/]
-    if (list.length === 0) {
-        var readLinks = doc.select('a[href*="/read/"]');
-        for (var j = 0; j < readLinks.size(); j++) {
-            var ra = readLinks.get(j);
-            pushChap(ra.text() + "", ra.attr("href") + "");
-        }
-    }
-    return list;
 }

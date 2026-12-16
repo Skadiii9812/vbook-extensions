@@ -6,15 +6,18 @@ function execute(url) {
     Console.log("[TOC] start: " + url);
 
     var indexUrl = resolveIndexUrl(url);
-    var doc = fetchCFOnce(indexUrl);
-    if (!doc || !isValidIndexDoc(doc)) {
+    var chapters = readIndexChapters(indexUrl);
+    if (!chapters) {
         Console.log("[TOC] failed to load indexlist ms=" + (Date.now() - t0));
         return cfSessionError();
     }
 
-    var list = parseChapterList(doc, BASE_URL);
-    // Last index page can be a short remainder (or empty). Do not abort the
-    // whole TOC after earlier pages already returned chapters.
+    var list = [];
+    for (var i = 0; i < chapters.length; i++) {
+        var link = chapters[i].url + "";
+        if (link.indexOf("/") === 0) link = BASE_URL + link;
+        list.push({ name: chapters[i].name + "", url: link, host: BASE_URL });
+    }
     Console.log("[TOC] chapters: " + list.length + " ms=" + (Date.now() - t0));
     return Response.success(list);
 }

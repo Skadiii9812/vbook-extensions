@@ -6,12 +6,11 @@ function execute(url) {
     url = url.replace("http://", "https://");
     Console.log("[CHAP] start: " + url);
 
-    // Fetch-only (no WebView) — CF from app browser cookie jar.
     var doc = fetchChapCF(url);
 
     if (!doc) {
         Console.log("[CHAP] fetch fail ms=" + (Date.now() - t0));
-        return Response.error("Chapter load failed — open 69shuba.tw in app browser once, then retry");
+        return Response.error(_CF_ERR);
     }
 
     doc.select(".hide720, .ads, .txtinfo, .reader-ad, script").remove();

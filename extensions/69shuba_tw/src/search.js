@@ -3,22 +3,9 @@ load('config.js');
 function execute(key, page) {
     if (!page) page = '1';
 
-    var searchHeaders = buildFetchHeaders({
-        "Content-Type": "application/x-www-form-urlencoded"
-    });
+    var doc = requestViaPage("/search/", "searchkey=" + encodeURIComponent(key) + "&searchtype=all");
 
-    let response = fetch(BASE_URL + "/search/", {
-        method: "POST",
-        headers: searchHeaders,
-        body: "searchkey=" + encodeURIComponent(key) + "&searchtype=all"
-    });
-
-    if (response.ok) {
-        let doc = response.html();
-        if (!doc || !isValid69shDoc(doc, BASE_URL + "/search/")) {
-            invalidateCookie();
-            return cfSessionError();
-        }
+    if (doc) {
         let list = [];
         let items = doc.select("table.list-item");
 
@@ -55,5 +42,5 @@ function execute(key, page) {
         return Response.success(list);
     }
 
-    return Response.error("Search request failed");
+    return cfSessionError();
 }

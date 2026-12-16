@@ -12,30 +12,8 @@ function execute(url, page) {
         url = url + "/";
     }
 
-    Console.log("[GEN] Launching: " + url);
-
-    var browser = Engine.newBrowser();
-    var doc = null;
-    try {
-        browser.block(_BLOCK_ADS.concat(_BLOCK_HEAVY));
-        browser.launchAsync(url);
-
-        for (var i = 0; i < 30; i++) {
-            sleep(500);
-            doc = browser.html();
-            if (doc) {
-                var listItems = doc.select("table.list-item");
-                if (listItems.size() > 0) {
-                    Console.log("[GEN] Content loaded at attempt " + i + ", items: " + listItems.size());
-                    break;
-                }
-            }
-        }
-        extractCookiesFromBrowser(browser);
-    } finally {
-        try { browser.close(); } catch (e) {}
-        harvestCookieAfterBrowser();
-    }
+    Console.log("[GEN] request: " + url);
+    var doc = requestViaPage(url.replace(BASE_URL, ""));
 
     if (doc) {
         var list = [];
@@ -83,5 +61,5 @@ function execute(url, page) {
         return Response.success(list, next);
     }
 
-    return Response.error("Cannot load genre list");
+    return cfSessionError();
 }
