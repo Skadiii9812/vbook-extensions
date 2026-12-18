@@ -15,7 +15,7 @@ function execute(url) {
     if (!url) url = "https://69shuba.tw/";
     url = url.replace("http://", "https://");
 
-    Console.log("[FEATURED] Launching: " + url);
+    // Console.log("[FEATURED] Launching: " + url);
 
     globalFetchWait();
     var browser = Engine.newBrowser();
@@ -28,7 +28,7 @@ function execute(url) {
             sleep(250);
             doc = browser.html();
             if (doc && doc.select("div.s_m").size() > 0) {
-                Console.log("[FEATURED] Content loaded at attempt " + i);
+                // Console.log("[FEATURED] Content loaded at attempt " + i);
                 break;
             }
         }

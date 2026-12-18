@@ -195,23 +195,76 @@ function fetchFast(url, extraHeaders) {
     return null;
 }
 
-function fetchChapReadFast(url) {
-    url = (url || "").replace("http://", "https://");
-    if (url.indexOf("/read/") < 0) return null;
-    var bookMatch = url.match(/\/read\/(\d+)\/(\d+)/);
-    if (!bookMatch || !bookMatch[1]) return null;
-    var referer = BASE_URL + "/book/" + bookMatch[1] + "/";
-    return fetchFast(url, { "Referer": referer });
-}
-
-// fetch() first; the site can block it with a captcha. Fall back to a request made
-// from a light site page: opening chapter pages in the WebView froze the app.
+// Chapters skip fetch(): it gets the captcha (403), since the pass lives in the
+// WebView cookies. They also skip the global gap: the app spaces downloads itself
+// (5 s or more). The request is still recorded so other scripts keep their gap.
+// Runs in a light site page: opening chapter pages in the WebView froze the app.
 function fetchChapCF(url) {
     url = (url || "").replace("http://", "https://");
-    var doc = url.indexOf("/read/") >= 0 ? fetchChapReadFast(url) : fetchFast(url);
-    if (doc) return doc;
-    doc = requestViaPage(url.replace(/^https:\/\/[^\/]+/, ""));
-    return doc && doc.select("#nr1").size() > 0 ? doc : null;
+    return decryptChapInPage(url.replace(/^https:\/\/[^\/]+/, ""));
+}
+
+// Returns a doc whose #nr1 holds the decrypted chapter, or null.
+function decryptChapInPage(path) {
+    var res = withSitePage(function(browser) {
+        return runInPage(browser, chapterPageScript, { path: path });
+    }, true);
+    if (!res || res.error || !res.html) {
+        Console.log("[69sh] chap decrypt failed path=" + path + " err=" + (res ? res.error : "none")
+            + (res && res.title ? " title=" + res.title : ""));
+        return null;
+    }
+    // Console.log("[69sh] chap decrypt ok encrypted=" + !!res.encrypted + " ms=" + res.ms);
+    return Html.parse('<div id="nr1">' + res.html + '</div>');
+}
+
+// Chapter text is encrypted: #nr1 holds <div id="_xxxx" data-yyyy="<blob>"> plus a
+// <noscript> notice, and an inline script decrypts it. Both names change per request.
+// Runs in the WebView. Gets the chapter page by same-origin XHR, puts
+// its #nr1 into this page, runs the inline script that names the encrypted div,
+// and waits for readable text.
+function chapterPageScript(req, done) {
+    var NOTICE = "請開啟 JavaScript";
+    function work(html) {
+        var page = new DOMParser().parseFromString(html, "text/html");
+        var nr1 = page.getElementById("nr1");
+        if (!nr1) return done({ error: "no #nr1", title: page.title });
+        var box = nr1.querySelector("div[id]");
+        var code = "";
+        if (box && box.id) {
+            var scripts = page.querySelectorAll("script:not([src])");
+            for (var i = 0; i < scripts.length; i++) {
+                if (scripts[i].textContent.indexOf(box.id) >= 0) { code = scripts[i].textContent; break; }
+            }
+        }
+        if (!code) return done({ html: nr1.innerHTML, ms: 0 });
+        document.body.innerHTML = nr1.outerHTML;
+        (new Function(code))();
+        var t0 = Date.now();
+        (function poll() {
+            var el = document.getElementById("nr1");
+            // innerText skips the hidden <noscript>; textContent would not
+            var txt = el ? String(el.innerText != null ? el.innerText : "").trim() : "";
+            if (txt && txt.indexOf(NOTICE) < 0) return done({ html: el.innerHTML, encrypted: true, ms: Date.now() - t0 });
+            if (Date.now() - t0 > 6000) return done({ error: "decrypt timeout", title: page.title });
+            setTimeout(poll, 100);
+        })();
+    }
+    try {
+        var x = new XMLHttpRequest();
+        x.open("GET", req.path, true);
+        x.timeout = 10000;
+        x.onerror = x.ontimeout = function() { done({ error: "request failed" }); };
+        x.onload = function() {
+            try {
+                if (x.status !== 200) return done({ error: "status " + x.status });
+                work(x.responseText);
+            } catch (e) { done({ error: String(e) }); }
+        };
+        x.send();
+    } catch (e) {
+        done({ error: String(e) });
+    }
 }
 
 function waitForCfBrowser(browser, maxMs) {
@@ -274,8 +327,9 @@ function fetchCF(url) {
 // browser has a chance to count here too.
 
 // Opens one light site page, hands the browser to work(browser), then closes it.
-function withSitePage(work) {
-    globalFetchWait();
+// noWait skips the global gap (chapters: the app paces those) but still records it.
+function withSitePage(work, noWait) {
+    if (noWait) markGlobalFetch(); else globalFetchWait();
     var browser = Engine.newBrowser();
     try {
         browser.block(_BLOCK_ADS.concat(_BLOCK_HEAVY));
@@ -402,7 +456,7 @@ function readChapters(bookId, onlyPage) {
             }
             all = all.concat(res.list);
             if (!onlyPage && p === 1 && res.pages > 1) last = res.pages;
-            Console.log("[69sh] index page " + p + "/" + last + " chapters=" + all.length);
+            // Console.log("[69sh] index page " + p + "/" + last + " chapters=" + all.length);
         }
         return all;
     });

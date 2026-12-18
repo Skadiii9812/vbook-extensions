@@ -12,7 +12,7 @@ function execute(url, page) {
         url = url + "/";
     }
 
-    Console.log("[GEN] request: " + url);
+    // Console.log("[GEN] request: " + url);
     var doc = requestViaPage(url.replace(BASE_URL, ""));
 
     if (doc) {
